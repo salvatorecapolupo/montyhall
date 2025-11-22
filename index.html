@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulatore Monty Hall - HTML/JS</title>
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; padding: 20px; max-width: 900px; margin: auto; }
+    h1 { margin-bottom: 6px; }
+    .doors { display: flex; gap: 20px; justify-content: center; margin-bottom: 20px; }
+    .door { width: 120px; height: 180px; border: 2px solid #111827; border-radius: 8px; display: flex; flex-direction: column; justify-content: center; align-items: center; cursor: pointer; background:#e5ecff; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
+    .door.open { background:#fff; }
+    .door .label { font-size: 14px; }
+    .door .content { font-size: 18px; font-weight:700; margin-top:8px; }
+    .hidden { display:none; }
+    .btn { padding: 8px 14px; border-radius: 6px; cursor:pointer; border: 1px solid #ccc; background:white; }
+    .btn.primary { background:#0ea5a4; color:white; border-color:transparent; }
+    .btn:disabled { opacity:0.5; cursor:not-allowed; }
+    .sim-bar { height: 12px; background:#e5e7eb; border-radius:6px; overflow:hidden; margin-bottom:6px; }
+    .sim-fill-win { height:100%; background:#10b981; }
+    .sim-fill-loss { height:100%; background:#ef4444; }
+    .controls { text-align:center; margin-bottom:20px; }
+    .note { font-size:13px; color:#374151; }
+    img.door-img { width:100%; height:100%; object-fit:contain; }
+  </style>
+</head>
+<body>
+<h1>Simulatore / Gioco Interattivo di Monty Hall</h1>
+<p id="msg">Scegli una porta cliccandola per iniziare.</p>
+
+<div class="doors">
+  <div class="door" data-id="0"><div class="label">Porta 1</div><div class="content">PORTA</div></div>
+  <div class="door" data-id="1"><div class="label">Porta 2</div><div class="content">PORTA</div></div>
+  <div class="door" data-id="2"><div class="label">Porta 3</div><div class="content">PORTA</div></div>
+</div>
+
+<div class="controls">
+  <button id="btnMantieni" class="btn" disabled>Mantieni</button>
+  <button id="btnCambia" class="btn primary" disabled>Cambia</button>
+  <button id="btnRicomincia" class="btn" disabled>Ricomincia</button>
+</div>
+
+<h2>Simulatore Giocate (fino a 1000)</h2>
+<div class="note">Numero giocate: <span id="simCountLabel">100</span></div>
+<input type="range" id="simRange" min="1" max="1000" value="100" style="width:100%;">
+<br><br>
+<button id="simSwitch" class="btn">Simula (Cambia sempre)</button>
+<button id="simStay" class="btn">Simula (Mantieni sempre)</button>
+<button id="simClear" class="btn">Pulisci risultati</button>
+
+<div id="simOutput" style="margin-top:20px; font-size:14px; color:#111;"></div>
+
+<script>
+// Wrap everything in DOMContentLoaded to avoid accidental BOM/stray char issues
+document.addEventListener('DOMContentLoaded', function () {
+  // Element references (explicitly obtained to avoid relying on global ids)
+  const msg = document.getElementById('msg');
+  const btnMantieni = document.getElementById('btnMantieni');
+  const btnCambia = document.getElementById('btnCambia');
+  const btnRicomincia = document.getElementById('btnRicomincia');
+  const simRange = document.getElementById('simRange');
+  const simCountLabel = document.getElementById('simCountLabel');
+  const simSwitch = document.getElementById('simSwitch');
+  const simStay = document.getElementById('simStay');
+  const simClear = document.getElementById('simClear');
+  const simOutput = document.getElementById('simOutput');
+  const doorEls = Array.from(document.querySelectorAll('.door'));
+
+  let doors = [];
+  let playerPick = null;
+  let hostOpened = null;
+  let finalPick = null;
+  let revealed = false;
+  let simRunning = false;
+
+  function initGame(){
+    const carIndex = Math.floor(Math.random()*3);
+    doors = [0,1,2].map(i=>({
+      id:i,
+      prize: i===carIndex ? "MACCHINA" : "CAPRA",
+      opened:false
+    }));
+    playerPick = null;
+    hostOpened = null;
+    finalPick = null;
+    revealed = false;
+    simRunning = false;
+
+    msg.textContent = "Scegli una porta cliccandola per iniziare.";
+
+    doorEls.forEach(d=>{
+      d.classList.remove('open');
+      const content = d.querySelector('.content');
+      content.innerHTML = 'PORTA';
+    });
+
+    btnMantieni.disabled = true;
+    btnCambia.disabled = true;
+    btnRicomincia.disabled = true;
+  }
+
+  function openDoor(idx){
+    const door = document.querySelector(`.door[data-id="${idx}"]`);
+    if(!door) return;
+    door.classList.add('open');
+    const prize = doors[idx] && doors[idx].prize;
+    // Use relative paths; the user should place macchina.jpg / capra.jpg in same folder as this HTML
+    const src = prize === 'MACCHINA' ? 'macchina.jpg' : 'capra.jpg';
+    const content = door.querySelector('.content');
+    // guard for missing images: show text if image fails
+    content.innerHTML = `<img class="door-img" src="${src}" alt="${prize}" onerror="this.parentNode.textContent='${prize}'">`;
+  }
+
+  // attach click handlers to doors
+  doorEls.forEach(el=>{
+    el.addEventListener('click', ()=>{
+      if(playerPick!==null || revealed || simRunning) return;
+      const idx = Number(el.dataset.id);
+      if(Number.isNaN(idx)) return;
+      playerPick = idx;
+
+      // choose a host door: among the other two, pick one that has a CAPRA
+      const others = [0,1,2].filter(i=>i!==idx);
+      const goats = others.filter(i=>doors[i].prize==='CAPRA');
+      // defensive: if goats array empty (shouldn't happen), pick a random other
+      hostOpened = (goats.length>0 ? goats[Math.floor(Math.random()*goats.length)] : others[Math.floor(Math.random()*others.length)]);
+      doors[hostOpened].opened = true;
+      openDoor(hostOpened);
+
+      msg.textContent = 'Il conduttore ha aperto una CAPRA. Ora scegli: mantieni o cambia.';
+      btnMantieni.disabled = false;
+      btnCambia.disabled = false;
+    });
+  });
+
+  btnMantieni.addEventListener('click', ()=> finish(false));
+  btnCambia.addEventListener('click', ()=> finish(true));
+
+  function finish(shouldSwitch){
+    if(playerPick===null || hostOpened===null || simRunning || revealed) return;
+    finalPick = shouldSwitch ? [0,1,2].find(i=>i!==playerPick && i!==hostOpened) : playerPick;
+    doors[finalPick].opened = true;
+    openDoor(finalPick);
+
+    revealed = true;
+    const prize = doors[finalPick] && doors[finalPick].prize;
+    msg.textContent = prize==='MACCHINA' ? 'Hai VINTO la MACCHINA!' : 'Peccato — CAPRA.';
+
+    btnMantieni.disabled = true;
+    btnCambia.disabled = true;
+    btnRicomincia.disabled = false;
+  }
+
+  btnRicomincia.addEventListener('click', ()=>{
+    if(simRunning) return; // don't restart while sim running
+    initGame();
+  });
+
+  // Simulation controls
+  simRange.addEventListener('input', ()=> simCountLabel.textContent = simRange.value);
+
+  simSwitch.addEventListener('click', ()=> runSim(Number(simRange.value), true));
+  simStay.addEventListener('click', ()=> runSim(Number(simRange.value), false));
+  simClear.addEventListener('click', ()=> { if(simRunning) return; simOutput.innerHTML = ''; });
+
+  function runSim(trials, switching){
+    if(simRunning) return;
+    simRunning = true;
+    // quick simulation without UI updates per trial
+    let wins = 0;
+    for(let t=0;t<trials;t++){
+      const car = Math.floor(Math.random()*3);
+      const pick = Math.floor(Math.random()*3);
+      const others = [0,1,2].filter(i=>i!==pick);
+      const goats = others.filter(i=>i!==car);
+      const host = goats[Math.floor(Math.random()*goats.length)];
+      const final = switching ? [0,1,2].find(i=>i!==pick && i!==host) : pick;
+      if(final===car) wins++;
+    }
+    const losses = trials - wins;
+    const wp = ((wins/trials)*100);
+    const lp = ((losses/trials)*100);
+
+    simOutput.innerHTML = `
+      <div><strong>Strategia:</strong> ${switching?"Cambia sempre":"Mantieni sempre"}</div>
+      <div>Giocate: ${trials}</div>
+      <div>Vittorie: ${wins} (${wp.toFixed(2)}%)</div>
+      <div class="sim-bar"><div class="sim-fill-win" style="width:${wp}%;"></div></div>
+      <div>Sconfitte: ${losses} (${lp.toFixed(2)}%)</div>
+      <div class="sim-bar"><div class="sim-fill-loss" style="width:${lp}%;"></div></div>
+    `;
+
+    simRunning = false;
+  }
+
+  // initialize at start
+  initGame();
+});
+</script>
+</body>
+</html>
